@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Framing corners -->
+    <path android:strokeColor="#FFFFF3E0" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M25,36V25H36 M72,25H83V36 M83,72V83H72 M36,83H25V72" />
+    <!-- Retro camera -->
+    <path android:fillColor="#FF231A17" android:pathData="M36,43h8l4,-6h12l4,6h8a5,5 0,0 1,5 5v21a5,5 0,0 1,-5 5h-36a5,5 0,0 1,-5 -5v-21a5,5 0,0 1,5 -5z" />
+    <path android:fillColor="#FFFFF3E0" android:pathData="M31,49h46v4h-46z" />
+    <path android:fillColor="#FFFFF3E0" android:pathData="M54,47a13,13 0,1 1,-0.1 0z" />
+    <path android:fillColor="#FF231A17" android:pathData="M54,51a9,9 0,1 1,-0.1 0z" />
+    <path android:fillColor="#FF3BC9DB" android:pathData="M54,55a5,5 0,1 1,-0.1 0z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M56,56a1.8,1.8 0,1 1,-0.1 0z" />
+    <path android:fillColor="#FFFFB000" android:pathData="M69,44h5v3h-5z" />
+</vector>

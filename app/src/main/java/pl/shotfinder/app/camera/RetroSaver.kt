@@ -16,18 +16,13 @@ fun saveRetro(context: Context, source: Uri): Uri {
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         decoder.isMutableRequired = true
         val long = maxOf(info.size.width, info.size.height)
-        if (long > 3000) decoder.setTargetSize(info.size.width * 3000 / long, info.size.height * 3000 / long)
+        if (long > 2000) decoder.setTargetSize(info.size.width * 2000 / long, info.size.height * 2000 / long)
     }
-    val retro = Retro(bitmap.width, bitmap.height)
-    var top = 0
-    while (top < bitmap.height) {
-        val rows = minOf(64, bitmap.height - top)
-        val pixels = IntArray(bitmap.width * rows)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, top, bitmap.width, rows)
-        retro.apply(pixels, top)
-        bitmap.setPixels(pixels, 0, bitmap.width, 0, top, bitmap.width, rows)
-        top += rows
-    }
+    val w = bitmap.width
+    val h = bitmap.height
+    val pixels = IntArray(w * h)
+    bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+    bitmap.setPixels(Retro(w, h).apply(pixels), 0, w, 0, 0, w, h)
     val values = ContentValues().apply {
         put(MediaStore.MediaColumns.DISPLAY_NAME, "SF_retro_" + System.currentTimeMillis())
         put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")

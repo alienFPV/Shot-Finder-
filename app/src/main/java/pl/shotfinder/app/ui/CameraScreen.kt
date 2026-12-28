@@ -78,6 +78,9 @@ import kotlinx.coroutines.withContext
 import pl.shotfinder.app.camera.savePhoto
 import pl.shotfinder.app.camera.saveRetro
 import androidx.compose.material3.Slider
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import java.util.Locale
 
 private fun ComponentActivity.cameraGranted() =
@@ -400,10 +403,32 @@ private fun CameraScreen(activity: ComponentActivity) {
         }
         Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f)) {
             AndroidView(
-                factory = { context -> PreviewView(context).also { preview = it } },
-                update = { if (it.controller !== camera) it.controller = camera },
+                factory = { context ->
+                    PreviewView(context).also {
+                        // TextureView, so the retro color filter can be applied to the preview.
+                        it.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                        preview = it
+                    }
+                },
+                update = {
+                    if (it.controller !== camera) it.controller = camera
+                    val paint = if (!retro) null else android.graphics.Paint().apply {
+                        colorFilter = android.graphics.ColorMatrixColorFilter(floatArrayOf(
+                            1.15f, 0.05f, -0.1f, 0f, 22f,
+                            0f, 1.05f, 0f, 0f, 16f,
+                            0f, 0.1f, 0.75f, 0f, 24f,
+                            0f, 0f, 0f, 1f, 0f
+                        ))
+                    }
+                    it.setLayerType(if (retro) android.view.View.LAYER_TYPE_HARDWARE else android.view.View.LAYER_TYPE_NONE, paint)
+                },
                 modifier = Modifier.fillMaxSize()
             )
+            if (retro) Canvas(Modifier.fillMaxSize()) {
+                drawRect(Brush.radialGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f),
+                    center = center, radius = size.height * 0.65f))
+                drawRect(Brush.horizontalGradient(0f to Color(0x66FF5A1E), 0.3f to Color.Transparent))
+            }
             if (showObjects && framing.phase != Phase.GUIDING) DetectionOverlay(boxes, Modifier.fillMaxSize())
             if (!front) {
                 FramingOverlay(framing, Modifier.fillMaxSize())

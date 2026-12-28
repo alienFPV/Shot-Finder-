@@ -7,6 +7,18 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - name: Unpack uploaded update
+        run: |
+          shopt -s nullglob
+          zips=(*.zip)
+          if [ ${#zips[@]} -gt 0 ]; then
+            for z in "${zips[@]}"; do unzip -oq "$z" -x '.github/*'; rm "$z"; done
+            git config user.name "github-actions"
+            git config user.email "actions@users.noreply.github.com"
+            git add -A
+            git commit -m "Apply uploaded update"
+            git push
+          fi
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - run: |
@@ -15,13 +27,9 @@ jobs:
             grep -E -A3 '^e:|error:|What went wrong' build.log | head -25 | while read -r l; do echo "::error::$l"; done
             exit 1
           }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ShotFinder-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
       - name: Publish to Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk ShotFinder.apk
-          gh release create "build-${{ github.run_number }}" ShotFinder.apk --target "$GITHUB_SHA" --title "ShotFinder build ${{ github.run_number }}" --notes "Test APK (debug)"
+          gh release create "build-${{ github.run_number }}" ShotFinder.apk --target "$(git rev-parse HEAD)" --title "ShotFinder build ${{ github.run_number }}" --notes "Test APK (debug)"

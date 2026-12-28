@@ -76,6 +76,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pl.shotfinder.app.camera.savePhoto
+import pl.shotfinder.app.camera.saveRetro
+import androidx.compose.material3.Slider
 import java.util.Locale
 
 private fun ComponentActivity.cameraGranted() =
@@ -114,6 +116,7 @@ private fun CameraScreen(activity: ComponentActivity) {
     fun newCamera(selector: CameraSelector) = LifecycleCameraController(activity).apply {
         setEnabledUseCases(CameraController.IMAGE_CAPTURE or CameraController.IMAGE_ANALYSIS)
         cameraSelector = selector
+        imageCaptureMode = ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
     }
     var camera by remember { mutableStateOf(newCamera(CameraSelector.DEFAULT_BACK_CAMERA)) }
     var front by remember { mutableStateOf(false) }
@@ -122,6 +125,8 @@ private fun CameraScreen(activity: ComponentActivity) {
     // Routes to the wide lens; those that gave no image are dropped from the list.
     var wides by remember { mutableStateOf(wideLenses(activity)) }
     var smart by remember { mutableStateOf(true) }
+    var manualEv by remember { mutableFloatStateOf(0f) }
+    var retro by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<PreviewView?>(null) }
     var focusMark by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     val frames = remember { intArrayOf(0) }
@@ -164,7 +169,7 @@ private fun CameraScreen(activity: ComponentActivity) {
     /** Focus, exposure and white balance metered at a preview point (0..1). Continuous mode returns after a few seconds. */
     fun focusOn(point: Pair<Float, Float>) {
         val on = preview ?: return
-        if (!smart || on.width == 0) return
+        if (on.width == 0) return
         val spot = on.meteringPointFactory.createPoint(point.first * on.width, point.second * on.height)
         val action = FocusMeteringAction.Builder(spot).setAutoCancelDuration(8, TimeUnit.SECONDS).build()
         runCatching { camera.cameraControl?.startFocusAndMetering(action) }
@@ -203,7 +208,8 @@ private fun CameraScreen(activity: ComponentActivity) {
         }, onLight = { light ->
             activity.runOnUiThread {
                 val state = camera.cameraInfo?.exposureState
-                if (smart && !busy && state != null) {
+                if (!smart) setExposure(manualEv)
+                else if (!busy && state != null) {
                     val ev = state.exposureCompensationIndex * state.exposureCompensationStep.toFloat()
                     val next = nextExposure(ev, light)
                     if (next != ev) setExposure(next)
@@ -378,10 +384,12 @@ private fun CameraScreen(activity: ComponentActivity) {
             TextButton(onClick = {
                 smart = !smart
                 if (!smart) {
-                    setExposure(0f)
-                    runCatching { camera.cameraControl?.cancelFocusAndMetering() }
+                    val state = camera.cameraInfo?.exposureState
+                    manualEv = if (state == null) 0f
+                        else state.exposureCompensationIndex * state.exposureCompensationStep.toFloat()
                 }
-            }) { Text(if (smart) "☀ Auto" else "☀ Off") }
+            }) { Text(if (smart) "☀ Auto" else "☀ Manual") }
+            TextButton(onClick = { retro = !retro }) { Text(if (retro) "Retro: on" else "Retro: off") }
             TextButton(enabled = !front, onClick = { flash = (flash + 1) % 3 }) {
                 Text(when (flash) {
                     ImageCapture.FLASH_MODE_ON -> "⚡ On"
@@ -412,6 +420,22 @@ private fun CameraScreen(activity: ComponentActivity) {
                 }
             }
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = shutterFlash.value)))
+            val exposure = camera.cameraInfo?.exposureState
+            if (!smart && exposure != null && exposure.isExposureCompensationSupported) {
+                val step = exposure.exposureCompensationStep.toFloat()
+                val low = maxOf(exposure.exposureCompensationRange.lower * step, -3f)
+                val high = minOf(exposure.exposureCompensationRange.upper * step, 3f)
+                Column(
+                    Modifier.align(Alignment.BottomCenter).padding(start = 24.dp, end = 24.dp, bottom = 62.dp)
+                        .clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(String.format(Locale.US, "☀ %+.1f EV", manualEv), color = Accent, fontSize = 13.sp)
+                    Slider(value = manualEv.coerceIn(low, high), valueRange = low..high,
+                        onValueChange = { manualEv = it; setExposure(it) })
+                }
+            }
             Row(
                 Modifier.align(Alignment.BottomCenter).padding(12.dp)
                     .clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
@@ -485,7 +509,20 @@ private fun CameraScreen(activity: ComponentActivity) {
                             shutterFlash.animateTo(0f, tween(250))
                         }
                         camera.savePhoto(activity,
-                            done = { lastPhoto = it; busy = false; stopGuiding() },
+                            done = { original ->
+                                stopGuiding()
+                                if (!retro) {
+                                    lastPhoto = original
+                                    busy = false
+                                } else scope.launch {
+                                    val copy = withContext(Dispatchers.Default) {
+                                        runCatching { saveRetro(activity.applicationContext, original) }.getOrNull()
+                                    }
+                                    lastPhoto = copy ?: original
+                                    busy = false
+                                    if (copy == null) Toast.makeText(activity, "Retro failed, original saved", Toast.LENGTH_LONG).show()
+                                }
+                            },
                             failed = {
                                 busy = false
                                 Toast.makeText(activity, "Not saved: $it", Toast.LENGTH_LONG).show()

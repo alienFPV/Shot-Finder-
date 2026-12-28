@@ -78,8 +78,6 @@ import kotlinx.coroutines.withContext
 import pl.shotfinder.app.camera.savePhoto
 import pl.shotfinder.app.camera.saveRetro
 import androidx.compose.material3.Slider
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import java.util.Locale
 

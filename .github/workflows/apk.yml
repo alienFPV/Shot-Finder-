@@ -1,0 +1,27 @@
+name: APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: |
+          set -o pipefail
+          sh gradlew assembleDebug --no-daemon 2>&1 | tee build.log || {
+            grep -E -A3 '^e:|error:|What went wrong' build.log | head -25 | while read -r l; do echo "::error::$l"; done
+            exit 1
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ShotFinder-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Publish to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk ShotFinder.apk
+          gh release create "build-${{ github.run_number }}" ShotFinder.apk --target "$GITHUB_SHA" --title "ShotFinder build ${{ github.run_number }}" --notes "Test APK (debug)"

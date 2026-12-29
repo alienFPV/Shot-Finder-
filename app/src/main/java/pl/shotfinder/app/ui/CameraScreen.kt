@@ -76,7 +76,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pl.shotfinder.app.camera.savePhoto
-import pl.shotfinder.app.camera.saveRetro
+import pl.shotfinder.app.camera.saveStyled
+import pl.shotfinder.app.framing.FRAME_BORDER
+import pl.shotfinder.app.framing.FRAME_COLOR
+import pl.shotfinder.app.framing.FRAME_RADIUS
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.material3.Slider
 import androidx.compose.ui.graphics.Brush
 import java.util.Locale
@@ -128,6 +136,7 @@ private fun CameraScreen(activity: ComponentActivity) {
     var smart by remember { mutableStateOf(true) }
     var manualEv by remember { mutableFloatStateOf(0f) }
     var retro by remember { mutableStateOf(false) }
+    var strength by remember { mutableFloatStateOf(1f) }
     var preview by remember { mutableStateOf<PreviewView?>(null) }
     var focusMark by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     val frames = remember { intArrayOf(0) }
@@ -411,21 +420,36 @@ private fun CameraScreen(activity: ComponentActivity) {
                 update = {
                     if (it.controller !== camera) it.controller = camera
                     val paint = if (!retro) null else android.graphics.Paint().apply {
-                        colorFilter = android.graphics.ColorMatrixColorFilter(floatArrayOf(
+                        val look = floatArrayOf(
                             1.15f, 0.05f, -0.1f, 0f, 22f,
                             0f, 1.05f, 0f, 0f, 16f,
                             0f, 0.1f, 0.75f, 0f, 24f,
                             0f, 0f, 0f, 1f, 0f
-                        ))
+                        )
+                        // Blend with the identity matrix (ones at 0, 6, 12, 18).
+                        colorFilter = android.graphics.ColorMatrixColorFilter(FloatArray(20) { i ->
+                            val same = if (i % 6 == 0) 1f else 0f
+                            same + (look[i] - same) * strength
+                        })
                     }
                     it.setLayerType(if (retro) android.view.View.LAYER_TYPE_HARDWARE else android.view.View.LAYER_TYPE_NONE, paint)
                 },
                 modifier = Modifier.fillMaxSize()
             )
             if (retro) Canvas(Modifier.fillMaxSize()) {
-                drawRect(Brush.radialGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f),
+                drawRect(Brush.radialGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f * strength),
                     center = center, radius = size.height * 0.65f))
-                drawRect(Brush.horizontalGradient(0f to Color(0x66FF5A1E), 0.3f to Color.Transparent))
+                drawRect(Brush.horizontalGradient(0f to Color(0xFFFF5A1E).copy(alpha = 0.4f * strength), 0.3f to Color.Transparent))
+            }
+            Canvas(Modifier.fillMaxSize()) {
+                val border = size.minDimension * FRAME_BORDER
+                val path = Path().apply {
+                    fillType = PathFillType.EvenOdd
+                    addRect(Rect(Offset.Zero, size))
+                    addRoundRect(RoundRect(Rect(border, border, size.width - border, size.height - border),
+                        CornerRadius(size.minDimension * FRAME_RADIUS)))
+                }
+                drawPath(path, Color(FRAME_COLOR))
             }
             if (showObjects && framing.phase != Phase.GUIDING) DetectionOverlay(boxes, Modifier.fillMaxSize())
             if (!front) {
@@ -443,20 +467,24 @@ private fun CameraScreen(activity: ComponentActivity) {
                 }
             }
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = shutterFlash.value)))
-            val exposure = camera.cameraInfo?.exposureState
-            if (!smart && exposure != null && exposure.isExposureCompensationSupported) {
-                val step = exposure.exposureCompensationStep.toFloat()
-                val low = maxOf(exposure.exposureCompensationRange.lower * step, -3f)
-                val high = minOf(exposure.exposureCompensationRange.upper * step, 3f)
-                Column(
-                    Modifier.align(Alignment.BottomCenter).padding(start = 24.dp, end = 24.dp, bottom = 62.dp)
-                        .clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha = 0.55f))
-                        .padding(horizontal = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+            val exposure = camera.cameraInfo?.exposureState?.takeIf { !smart && it.isExposureCompensationSupported }
+            if (exposure != null || retro) Column(
+                Modifier.align(Alignment.BottomCenter).padding(start = 24.dp, end = 24.dp, bottom = 62.dp)
+                    .clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha = 0.55f))
+                    .padding(horizontal = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (exposure != null) {
+                    val step = exposure.exposureCompensationStep.toFloat()
+                    val low = maxOf(exposure.exposureCompensationRange.lower * step, -3f)
+                    val high = minOf(exposure.exposureCompensationRange.upper * step, 3f)
                     Text(String.format(Locale.US, "☀ %+.1f EV", manualEv), color = Accent, fontSize = 13.sp)
                     Slider(value = manualEv.coerceIn(low, high), valueRange = low..high,
                         onValueChange = { manualEv = it; setExposure(it) })
+                }
+                if (retro) {
+                    Text("Retro ${Math.round(strength * 100)}%", color = Accent, fontSize = 13.sp)
+                    Slider(value = strength, onValueChange = { strength = it })
                 }
             }
             Row(
@@ -527,6 +555,7 @@ private fun CameraScreen(activity: ComponentActivity) {
                     .clip(CircleShape).background(Color.White)
                     .clickable(enabled = !busy, onClickLabel = "Take photo") {
                         busy = true
+                        val amount = if (retro) strength else 0f
                         scope.launch {
                             shutterFlash.snapTo(0.8f)
                             shutterFlash.animateTo(0f, tween(250))
@@ -534,16 +563,13 @@ private fun CameraScreen(activity: ComponentActivity) {
                         camera.savePhoto(activity,
                             done = { original ->
                                 stopGuiding()
-                                if (!retro) {
-                                    lastPhoto = original
-                                    busy = false
-                                } else scope.launch {
+                                scope.launch {
                                     val copy = withContext(Dispatchers.Default) {
-                                        runCatching { saveRetro(activity.applicationContext, original) }.getOrNull()
+                                        runCatching { saveStyled(activity.applicationContext, original, amount) }.getOrNull()
                                     }
                                     lastPhoto = copy ?: original
                                     busy = false
-                                    if (copy == null) Toast.makeText(activity, "Retro failed, original saved", Toast.LENGTH_LONG).show()
+                                    if (copy == null) Toast.makeText(activity, "Frame failed, original saved", Toast.LENGTH_LONG).show()
                                 }
                             },
                             failed = {

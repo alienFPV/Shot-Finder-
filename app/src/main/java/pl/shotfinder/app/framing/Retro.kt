@@ -4,13 +4,16 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 
+/** Rounded frame put on every photo, as fractions of the shorter side. */
+const val FRAME_BORDER = 0.025f
+const val FRAME_RADIUS = 0.07f
+const val FRAME_COLOR = 0xFF0B0908.toInt()
+
 /** Old compact camera look: soft lens, color fringes, halation, light leak, heavy grain, dust, faded film. */
 class Retro(private val width: Int, private val height: Int, seed: Int = Random.nextInt()) {
     private val random = Random(seed)
     private val short = min(width, height)
     private val unit = max(1, short / 700)
-    private val border = short * 0.025f
-    private val radius = short * 0.07f
 
     private fun noise(x: Int, y: Int): Int {
         var h = x * 374761393 + y * 668265263
@@ -18,7 +21,9 @@ class Retro(private val width: Int, private val height: Int, seed: Int = Random.
         return (h ushr 24) - 128
     }
 
-    fun apply(src: IntArray): IntArray {
+    /** [strength] 0 leaves the photo unchanged, 1 is the full look. */
+    fun apply(src: IntArray, strength: Float = 1f): IntArray {
+        val mix = strength.coerceIn(0f, 1f)
         fun at(x: Int, y: Int) = src[y.coerceIn(0, height - 1) * width + x.coerceIn(0, width - 1)]
         // Small map of bright areas, used for the reddish glow around lights.
         val cell = max(1, short / 40)
@@ -84,13 +89,11 @@ class Retro(private val width: Int, private val height: Int, seed: Int = Random.
             val dust = noise(x / (unit * 3) + 9973, y / (unit * 3))
             if (dust == 127 && noise(x / (unit * 3), y / (unit * 3) + 7919) > 100) grain += 120f
 
-            val dx = max(max(border + radius - x, x - (width - 1 - border - radius)), 0f)
-            val dy = max(max(border + radius - y, y - (height - 1 - border - radius)), 0f)
-            val framed = x < border || y < border || x > width - 1 - border || y > height - 1 - border ||
-                dx * dx + dy * dy > radius * radius
-            fun px(value: Float) = (value * shade + grain).toInt().coerceIn(0, 255)
-            out[i] = if (framed) 0xFF0B0908.toInt()
-                else (0xFF shl 24) or (px(r) shl 16) or (px(g) shl 8) or px(bl)
+            fun px(value: Float, shift: Int): Int {
+                val original = m shr shift and 255
+                return (original + ((value * shade + grain).coerceIn(0f, 255f) - original) * mix).toInt()
+            }
+            out[i] = (0xFF shl 24) or (px(r, 16) shl 16) or (px(g, 8) shl 8) or px(bl, 0)
         }
         return out
     }

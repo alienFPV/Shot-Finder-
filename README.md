@@ -1,4 +1,4 @@
-# ShotFinder 0.6
+# ShotFinder 0.7
 
 An Android camera app that finds a good shot in whatever it sees and guides you to it with a frame and zoom. Everything is computed on the phone, with no internet connection needed.
 
@@ -11,7 +11,7 @@ Requires Android 10 or newer. The frame follows the scene thanks to the gyroscop
 
 **Next shot** shows another proposal, **Auto** turns automatic searching on and off, **Objects** shows detected objects.
 
-**☀ Manual** shows a brightness slider. **Retro: on** saves a film-style copy next to the original (the preview shows an approximation).
+**☀ Manual** shows a brightness slider. **Retro: on** adds a film-style look with a strength slider (the preview shows an approximation). Every photo also gets a copy with a rounded frame, saved next to the original.
 
 ## How it works
 - `framing/ShotComposer.kt`: composition rules (rule of thirds, horizon, main subject, calm edges) pick the candidates.

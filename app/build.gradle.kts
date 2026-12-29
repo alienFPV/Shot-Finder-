@@ -12,8 +12,8 @@ android {
         applicationId = "pl.shotfinder.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.6"
+        versionCode = 10
+        versionName = "0.7"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     compileOptions {

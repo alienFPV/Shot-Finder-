@@ -1,4 +1,6 @@
-# ShotFinder 2.0
+# RetroShot 2.1
+
+Formerly ShotFinder 2. Shot suggestions are gone; the Retro look always adds the date.
 
 Installs next to the old ShotFinder (new application id). New: six colour looks with strength, 3 s / 10 s timer, thirds and golden grid, retro date stamp, redesigned controls.
 

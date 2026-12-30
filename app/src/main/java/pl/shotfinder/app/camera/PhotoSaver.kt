@@ -12,12 +12,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Saves a photo to the gallery: Pictures/ShotFinder. */
+/** Saves a photo to the gallery: Pictures/RetroShot. */
 fun LifecycleCameraController.savePhoto(context: Context, done: (Uri) -> Unit, failed: (String) -> Unit) {
     val values = ContentValues().apply {
-        put(MediaStore.MediaColumns.DISPLAY_NAME, "SF_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date()))
+        put(MediaStore.MediaColumns.DISPLAY_NAME, "RS_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date()))
         put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-        put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/ShotFinder")
+        put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/RetroShot")
     }
     val options = ImageCapture.OutputFileOptions.Builder(
         context.contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values

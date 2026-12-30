@@ -301,53 +301,6 @@ private fun CameraScreen(activity: ComponentActivity) {
         open(if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA, false)
     }
 
-    fun findShot(asked: Boolean) {
-        if (front || busy || framing.phase == Phase.SCANNING) return
-        val now = zoomNow()
-        // Above 6x digital zoom usually hurts the photo more than the framing helps.
-        val limit = minOf((camera.zoomState.value?.maxZoomRatio ?: 1f) * base(), 6f)
-        framing.scanning(now, asked)
-        analyzer.scan((now / limit).coerceIn(0.35f, 1f))
-    }
-
-    fun stopGuiding() {
-        val zoomed = framing.target != null
-        framing.clear()
-        if (zoomed) setZoom(framing.startZoom)
-    }
-
-    DisposableEffect(poses) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) poses.start { pose ->
-                val now = zoomNow()
-                if (framing.onPose(pose, now) && !busy) findShot(false)
-            }
-            if (event == Lifecycle.Event.ON_PAUSE) poses.stop()
-        }
-        activity.lifecycle.addObserver(observer)
-        onDispose {
-            activity.lifecycle.removeObserver(observer)
-            poses.stop()
-        }
-    }
-
-    // When the target is centered, the camera smoothly zooms to the right level.
-    val centered by remember { derivedStateOf { framing.guidance?.centered == true } }
-    val aligned by remember { derivedStateOf { framing.guidance?.aligned == true } }
-    LaunchedEffect(centered, framing.target) {
-        val goal = framing.target?.zoom
-        if (!centered || goal == null) return@LaunchedEffect
-        val from = zoomNow()
-        if (abs(from / goal - 1) <= 0.02f) return@LaunchedEffect
-        // A lens change cannot be animated smoothly.
-        if (needsWide(goal) != onWide) setZoom(goal)
-        else Animatable(from).animateTo(goal, tween(600)) { camera.setZoomRatio(value / base()) }
-    }
-    LaunchedEffect(aligned) {
-        if (!aligned) return@LaunchedEffect
-        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        framing.focusPoint(zoomNow())?.let { focusOn(it) }
-    }
     LaunchedEffect(focusMark) {
         if (focusMark != null) {
             delay(1200)
@@ -412,7 +365,7 @@ private fun CameraScreen(activity: ComponentActivity) {
             }, flash != ImageCapture.FLASH_MODE_OFF, !front) { flash = (flash + 1) % 3 }
             Chip(if (timer == 0) "⏱ Off" else "⏱ ${timer}s", timer != 0) { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }
             Chip(listOf("Grid", "Thirds", "Golden")[grid], grid != 0) { grid = (grid + 1) % 3 }
-            Chip("Date", stamp) { stamp = !stamp }
+            Chip("Date", stamp || retro, !retro) { stamp = !stamp }
         }
         Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f)) {
             AndroidView(
@@ -450,16 +403,7 @@ private fun CameraScreen(activity: ComponentActivity) {
             if (grid != 0) GridOverlay(grid, Modifier.fillMaxSize())
             if (countdown > 0) Text("$countdown", color = Color.White, fontSize = 120.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.Center))
-            if (showObjects && framing.phase != Phase.GUIDING) DetectionOverlay(boxes, Modifier.fillMaxSize())
-            if (!front) {
-                FramingOverlay(framing, Modifier.fillMaxSize())
-                Hint(framing, poses.available, Modifier.align(when (framing.turn) {
-                    90 -> Alignment.CenterEnd
-                    -90 -> Alignment.CenterStart
-                    180 -> Alignment.BottomCenter
-                    else -> Alignment.TopCenter
-                }))
-            }
+            if (showObjects) DetectionOverlay(boxes, Modifier.fillMaxSize())
             focusMark?.let { (x, y) ->
                 Canvas(Modifier.fillMaxSize()) {
                     drawCircle(Color.White, 30.dp.toPx(), Offset(x * size.width, y * size.height), style = Stroke(1.5.dp.toPx()))
@@ -515,22 +459,8 @@ private fun CameraScreen(activity: ComponentActivity) {
             Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(enabled = !front && poses.available, onClick = { framing.auto = !framing.auto }) {
-                Text(if (framing.auto) "Auto: on" else "Auto: off")
-            }
-            if (framing.phase == Phase.GUIDING) {
-                if (framing.hasMore) TextButton(onClick = {
-                    setZoom(framing.startZoom)
-                    framing.next()
-                }) { Text("Next shot") }
-                TextButton(onClick = { stopGuiding() }) { Text("✕ Stop") }
-            } else {
-                Button(enabled = !front && framing.phase != Phase.SCANNING, onClick = { findShot(true) }) {
-                    Text("✦ Find shot", fontWeight = FontWeight.Bold)
-                }
-                TextButton(onClick = { showObjects = !showObjects }) {
-                    Text(if (!showObjects) "Objects" else if (labels) "Objects: ${boxes.size}" else "No names")
-                }
+            TextButton(enabled = !front, onClick = { showObjects = !showObjects }) {
+                Text(if (!showObjects) "Objects" else if (labels) "Objects: ${boxes.size}" else "No names")
             }
         }
         LookStrip(look) { look = it }
@@ -567,14 +497,13 @@ private fun CameraScreen(activity: ComponentActivity) {
                             busy = true
                             val used = look
                             val amount = strength
-                            val dated = stamp
+                            val dated = stamp || used == Look.RETRO
                             scope.launch {
                                 shutterFlash.snapTo(0.8f)
                                 shutterFlash.animateTo(0f, tween(250))
                             }
                             camera.savePhoto(activity,
                                 done = { original ->
-                                    stopGuiding()
                                     scope.launch {
                                         val copy = withContext(Dispatchers.Default) {
                                             runCatching { saveStyled(activity.applicationContext, original, used, amount, dated) }.getOrNull()
@@ -597,29 +526,6 @@ private fun CameraScreen(activity: ComponentActivity) {
                 contentAlignment = Alignment.Center
             ) { Text("⟲", color = Color.White, fontSize = 26.sp) }
         }
-    }
-}
-
-@Composable
-private fun Hint(state: FramingState, gyroscope: Boolean, modifier: Modifier) {
-    val aligned = state.guidance?.aligned == true
-    val text = when (state.phase) {
-        Phase.SCANNING -> "✦ Looking for a shot…"
-        Phase.GOOD -> state.tip ?: "This shot is already good. ✦ shows variants"
-        Phase.GUIDING -> if (gyroscope) state.guidance?.hint.orEmpty() else "Aim at the frame and zoom in"
-        Phase.IDLE -> if (state.auto && gyroscope) "Point at the scene and hold still" else "Tap ✦ to find a shot"
-    }
-    Column(
-        modifier.padding(12.dp).turned(state.turn).clip(RoundedCornerShape(18.dp))
-            .background(if (aligned) Aligned else Color.Black.copy(alpha = 0.6f))
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(text, color = if (aligned) Color.Black else Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-        val target = state.target
-        if (target != null && !aligned) Text(
-            target.reason + String.format(Locale.US, " · %.1f×", target.zoom), color = Accent, fontSize = 13.sp, textAlign = TextAlign.Center
-        )
     }
 }
 

@@ -48,9 +48,9 @@ fun saveStyled(context: Context, source: Uri, look: Look, strength: Float, stamp
     drawFrame(styled)
     if (stamp) drawDate(styled)
     val values = ContentValues().apply {
-        put(MediaStore.MediaColumns.DISPLAY_NAME, "SF2_" + look.name + "_" + System.currentTimeMillis())
+        put(MediaStore.MediaColumns.DISPLAY_NAME, "RS_" + look.name + "_" + System.currentTimeMillis())
         put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-        put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/ShotFinder")
+        put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/RetroShot")
     }
     val target = checkNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
     try {

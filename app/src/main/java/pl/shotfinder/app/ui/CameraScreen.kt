@@ -81,7 +81,6 @@ import pl.shotfinder.app.framing.Look
 import pl.shotfinder.app.framing.Frame
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import pl.shotfinder.app.framing.FRAME_BORDER

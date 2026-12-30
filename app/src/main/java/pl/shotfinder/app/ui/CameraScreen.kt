@@ -77,6 +77,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pl.shotfinder.app.camera.savePhoto
 import pl.shotfinder.app.camera.saveStyled
+import pl.shotfinder.app.framing.Look
 import pl.shotfinder.app.framing.FRAME_BORDER
 import pl.shotfinder.app.framing.FRAME_COLOR
 import pl.shotfinder.app.framing.FRAME_RADIUS
@@ -135,7 +136,13 @@ private fun CameraScreen(activity: ComponentActivity) {
     var wides by remember { mutableStateOf(wideLenses(activity)) }
     var smart by remember { mutableStateOf(true) }
     var manualEv by remember { mutableFloatStateOf(0f) }
-    var retro by remember { mutableStateOf(false) }
+    var look by remember { mutableStateOf(Look.NONE) }
+    val retro = look == Look.RETRO
+    var timer by remember { mutableIntStateOf(0) }
+    var countdown by remember { mutableIntStateOf(0) }
+    var countJob by remember { mutableStateOf<Job?>(null) }
+    var grid by remember { mutableIntStateOf(0) }
+    var stamp by remember { mutableStateOf(false) }
     var strength by remember { mutableFloatStateOf(1f) }
     var preview by remember { mutableStateOf<PreviewView?>(null) }
     var focusMark by remember { mutableStateOf<Pair<Float, Float>?>(null) }
@@ -387,26 +394,25 @@ private fun CameraScreen(activity: ComponentActivity) {
 
     Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("SHOTFINDER", color = Color.White, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-            TextButton(onClick = {
+            Chip(if (smart) "☀ Auto" else "☀ Manual", !smart) {
                 smart = !smart
                 if (!smart) {
                     val state = camera.cameraInfo?.exposureState
                     manualEv = if (state == null) 0f
                         else state.exposureCompensationIndex * state.exposureCompensationStep.toFloat()
                 }
-            }) { Text(if (smart) "☀ Auto" else "☀ Manual") }
-            TextButton(onClick = { retro = !retro }) { Text(if (retro) "Retro: on" else "Retro: off") }
-            TextButton(enabled = !front, onClick = { flash = (flash + 1) % 3 }) {
-                Text(when (flash) {
-                    ImageCapture.FLASH_MODE_ON -> "⚡ On"
-                    ImageCapture.FLASH_MODE_AUTO -> "⚡ Auto"
-                    else -> "⚡ Off"
-                })
             }
+            Chip(when (flash) {
+                ImageCapture.FLASH_MODE_ON -> "⚡ On"
+                ImageCapture.FLASH_MODE_AUTO -> "⚡ Auto"
+                else -> "⚡ Off"
+            }, flash != ImageCapture.FLASH_MODE_OFF, !front) { flash = (flash + 1) % 3 }
+            Chip(if (timer == 0) "⏱ Off" else "⏱ ${timer}s", timer != 0) { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }
+            Chip(listOf("Grid", "Thirds", "Golden")[grid], grid != 0) { grid = (grid + 1) % 3 }
+            Chip("Date", stamp) { stamp = !stamp }
         }
         Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f)) {
             AndroidView(
@@ -419,20 +425,10 @@ private fun CameraScreen(activity: ComponentActivity) {
                 },
                 update = {
                     if (it.controller !== camera) it.controller = camera
-                    val paint = if (!retro) null else android.graphics.Paint().apply {
-                        val look = floatArrayOf(
-                            1.15f, 0.05f, -0.1f, 0f, 22f,
-                            0f, 1.05f, 0f, 0f, 16f,
-                            0f, 0.1f, 0.75f, 0f, 24f,
-                            0f, 0f, 0f, 1f, 0f
-                        )
-                        // Blend with the identity matrix (ones at 0, 6, 12, 18).
-                        colorFilter = android.graphics.ColorMatrixColorFilter(FloatArray(20) { i ->
-                            val same = if (i % 6 == 0) 1f else 0f
-                            same + (look[i] - same) * strength
-                        })
+                    val paint = if (look == Look.NONE) null else android.graphics.Paint().apply {
+                        colorFilter = android.graphics.ColorMatrixColorFilter(look.matrix(strength))
                     }
-                    it.setLayerType(if (retro) android.view.View.LAYER_TYPE_HARDWARE else android.view.View.LAYER_TYPE_NONE, paint)
+                    it.setLayerType(if (paint != null) android.view.View.LAYER_TYPE_HARDWARE else android.view.View.LAYER_TYPE_NONE, paint)
                 },
                 modifier = Modifier.fillMaxSize()
             )
@@ -451,6 +447,9 @@ private fun CameraScreen(activity: ComponentActivity) {
                 }
                 drawPath(path, Color(FRAME_COLOR))
             }
+            if (grid != 0) GridOverlay(grid, Modifier.fillMaxSize())
+            if (countdown > 0) Text("$countdown", color = Color.White, fontSize = 120.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.Center))
             if (showObjects && framing.phase != Phase.GUIDING) DetectionOverlay(boxes, Modifier.fillMaxSize())
             if (!front) {
                 FramingOverlay(framing, Modifier.fillMaxSize())
@@ -468,23 +467,24 @@ private fun CameraScreen(activity: ComponentActivity) {
             }
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = shutterFlash.value)))
             val exposure = camera.cameraInfo?.exposureState?.takeIf { !smart && it.isExposureCompensationSupported }
-            if (exposure != null || retro) Column(
-                Modifier.align(Alignment.BottomCenter).padding(start = 24.dp, end = 24.dp, bottom = 62.dp)
+            if (exposure != null || look != Look.NONE) Column(
+                Modifier.align(Alignment.BottomCenter).padding(start = 20.dp, end = 20.dp, bottom = 62.dp)
                     .clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha = 0.55f))
-                    .padding(horizontal = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .padding(horizontal = 14.dp)
             ) {
                 if (exposure != null) {
                     val step = exposure.exposureCompensationStep.toFloat()
                     val low = maxOf(exposure.exposureCompensationRange.lower * step, -3f)
                     val high = minOf(exposure.exposureCompensationRange.upper * step, 3f)
-                    Text(String.format(Locale.US, "☀ %+.1f EV", manualEv), color = Accent, fontSize = 13.sp)
-                    Slider(value = manualEv.coerceIn(low, high), valueRange = low..high,
-                        onValueChange = { manualEv = it; setExposure(it) })
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(String.format(Locale.US, "%+.1f EV", manualEv), color = Accent, fontSize = 12.sp, modifier = Modifier.width(62.dp))
+                        Slider(value = manualEv.coerceIn(low, high), valueRange = low..high,
+                            onValueChange = { manualEv = it; setExposure(it) }, modifier = Modifier.weight(1f).height(36.dp))
+                    }
                 }
-                if (retro) {
-                    Text("Retro ${Math.round(strength * 100)}%", color = Accent, fontSize = 13.sp)
-                    Slider(value = strength, onValueChange = { strength = it })
+                if (look != Look.NONE) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${Math.round(strength * 100)}%", color = Accent, fontSize = 12.sp, modifier = Modifier.width(62.dp))
+                    Slider(value = strength, onValueChange = { strength = it }, modifier = Modifier.weight(1f).height(36.dp))
                 }
             }
             Row(
@@ -533,6 +533,7 @@ private fun CameraScreen(activity: ComponentActivity) {
                 }
             }
         }
+        LookStrip(look) { look = it }
         Row(
             Modifier.fillMaxWidth().weight(1f),
             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically
@@ -554,28 +555,40 @@ private fun CameraScreen(activity: ComponentActivity) {
                 Modifier.size(78.dp).scale(shutterScale).border(3.dp, Accent, CircleShape).padding(8.dp)
                     .clip(CircleShape).background(Color.White)
                     .clickable(enabled = !busy, onClickLabel = "Take photo") {
-                        busy = true
-                        val amount = if (retro) strength else 0f
-                        scope.launch {
-                            shutterFlash.snapTo(0.8f)
-                            shutterFlash.animateTo(0f, tween(250))
-                        }
-                        camera.savePhoto(activity,
-                            done = { original ->
-                                stopGuiding()
-                                scope.launch {
-                                    val copy = withContext(Dispatchers.Default) {
-                                        runCatching { saveStyled(activity.applicationContext, original, amount) }.getOrNull()
+                        if (countdown > 0) {
+                            countJob?.cancel()
+                            countdown = 0
+                        } else countJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                            countdown = timer
+                            while (countdown > 0) {
+                                delay(1000)
+                                countdown--
+                            }
+                            busy = true
+                            val used = look
+                            val amount = strength
+                            val dated = stamp
+                            scope.launch {
+                                shutterFlash.snapTo(0.8f)
+                                shutterFlash.animateTo(0f, tween(250))
+                            }
+                            camera.savePhoto(activity,
+                                done = { original ->
+                                    stopGuiding()
+                                    scope.launch {
+                                        val copy = withContext(Dispatchers.Default) {
+                                            runCatching { saveStyled(activity.applicationContext, original, used, amount, dated) }.getOrNull()
+                                        }
+                                        lastPhoto = copy ?: original
+                                        busy = false
+                                        if (copy == null) Toast.makeText(activity, "Frame failed, original saved", Toast.LENGTH_LONG).show()
                                     }
-                                    lastPhoto = copy ?: original
+                                },
+                                failed = {
                                     busy = false
-                                    if (copy == null) Toast.makeText(activity, "Frame failed, original saved", Toast.LENGTH_LONG).show()
-                                }
-                            },
-                            failed = {
-                                busy = false
-                                Toast.makeText(activity, "Not saved: $it", Toast.LENGTH_LONG).show()
-                            })
+                                    Toast.makeText(activity, "Not saved: $it", Toast.LENGTH_LONG).show()
+                                })
+                        }
                     }
             )
             Box(

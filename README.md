@@ -1,4 +1,6 @@
-# ShotFinder 0.7
+# ShotFinder 2.0
+
+Installs next to the old ShotFinder (new application id). New: six colour looks with strength, 3 s / 10 s timer, thirds and golden grid, retro date stamp, redesigned controls.
 
 An Android camera app that finds a good shot in whatever it sees and guides you to it with a frame and zoom. Everything is computed on the phone, with no internet connection needed.
 

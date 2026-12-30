@@ -9,11 +9,11 @@ android {
     namespace = "pl.shotfinder.app"
     compileSdk = 35
     defaultConfig {
-        applicationId = "pl.shotfinder.app"
+        applicationId = "pl.shotfinder.pro"
         minSdk = 29
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.7"
+        versionCode = 11
+        versionName = "2.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     compileOptions {

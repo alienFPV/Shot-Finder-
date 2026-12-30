@@ -78,6 +78,12 @@ import kotlinx.coroutines.withContext
 import pl.shotfinder.app.camera.savePhoto
 import pl.shotfinder.app.camera.saveStyled
 import pl.shotfinder.app.framing.Look
+import pl.shotfinder.app.framing.Frame
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import pl.shotfinder.app.framing.FRAME_BORDER
 import pl.shotfinder.app.framing.FRAME_COLOR
 import pl.shotfinder.app.framing.FRAME_RADIUS
@@ -136,14 +142,18 @@ private fun CameraScreen(activity: ComponentActivity) {
     var wides by remember { mutableStateOf(wideLenses(activity)) }
     var smart by remember { mutableStateOf(true) }
     var manualEv by remember { mutableFloatStateOf(0f) }
-    var look by remember { mutableStateOf(Look.NONE) }
+    val prefs = remember { activity.getSharedPreferences("settings", 0) }
+    var look by remember { mutableStateOf(Look.entries.getOrElse(prefs.getInt("look", 0)) { Look.NONE }) }
+    var frame by remember { mutableStateOf(Frame.entries.getOrElse(prefs.getInt("frame", 0)) { Frame.ROUNDED }) }
+    var twice by remember { mutableStateOf(false) }
+    var first by remember { mutableStateOf<Uri?>(null) }
     val retro = look == Look.RETRO
-    var timer by remember { mutableIntStateOf(0) }
+    var timer by remember { mutableIntStateOf(prefs.getInt("timer", 0)) }
     var countdown by remember { mutableIntStateOf(0) }
     var countJob by remember { mutableStateOf<Job?>(null) }
-    var grid by remember { mutableIntStateOf(0) }
-    var stamp by remember { mutableStateOf(false) }
-    var strength by remember { mutableFloatStateOf(1f) }
+    var grid by remember { mutableIntStateOf(prefs.getInt("grid", 0)) }
+    var stamp by remember { mutableStateOf(prefs.getBoolean("stamp", false)) }
+    var strength by remember { mutableFloatStateOf(prefs.getFloat("strength", 1f)) }
     var preview by remember { mutableStateOf<PreviewView?>(null) }
     var focusMark by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     val frames = remember { intArrayOf(0) }
@@ -191,6 +201,31 @@ private fun CameraScreen(activity: ComponentActivity) {
         val action = FocusMeteringAction.Builder(spot).setAutoCancelDuration(8, TimeUnit.SECONDS).build()
         runCatching { camera.cameraControl?.startFocusAndMetering(action) }
         focusMark = point
+    }
+
+    LaunchedEffect(look, frame, strength, timer, grid, stamp) {
+        prefs.edit().putInt("look", look.ordinal).putInt("frame", frame.ordinal).putFloat("strength", strength)
+            .putInt("timer", timer).putInt("grid", grid).putBoolean("stamp", stamp).apply()
+    }
+
+    fun develop(source: Uri, second: Uri?) {
+        busy = true
+        val used = look
+        val amount = strength
+        val dated = stamp || used == Look.RETRO
+        val framed = frame
+        scope.launch {
+            val copy = withContext(Dispatchers.Default) {
+                runCatching { saveStyled(activity.applicationContext, source, used, amount, dated, framed, second) }.getOrNull()
+            }
+            lastPhoto = copy ?: source
+            busy = false
+            if (copy == null) Toast.makeText(activity, "Could not apply the effects", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
+        if (picked != null) develop(picked, null)
     }
 
     fun setExposure(ev: Float) {
@@ -390,15 +425,15 @@ private fun CameraScreen(activity: ComponentActivity) {
                     center = center, radius = size.height * 0.65f))
                 drawRect(Brush.horizontalGradient(0f to Color(0xFFFF5A1E).copy(alpha = 0.4f * strength), 0.3f to Color.Transparent))
             }
-            Canvas(Modifier.fillMaxSize()) {
-                val border = size.minDimension * FRAME_BORDER
+            if (frame != Frame.NONE) Canvas(Modifier.fillMaxSize()) {
+                val side = size.minDimension * frame.side
                 val path = Path().apply {
                     fillType = PathFillType.EvenOdd
                     addRect(Rect(Offset.Zero, size))
-                    addRoundRect(RoundRect(Rect(border, border, size.width - border, size.height - border),
-                        CornerRadius(size.minDimension * FRAME_RADIUS)))
+                    addRoundRect(RoundRect(Rect(side, side, size.width - side, size.height - size.minDimension * frame.bottom),
+                        CornerRadius(size.minDimension * frame.radius)))
                 }
-                drawPath(path, Color(FRAME_COLOR))
+                drawPath(path, Color(frame.color))
             }
             if (grid != 0) GridOverlay(grid, Modifier.fillMaxSize())
             if (countdown > 0) Text("$countdown", color = Color.White, fontSize = 120.sp, fontWeight = FontWeight.Bold,
@@ -456,11 +491,25 @@ private fun CameraScreen(activity: ComponentActivity) {
             }
         }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TextButton(enabled = !front, onClick = { showObjects = !showObjects }) {
-                Text(if (!showObjects) "Objects" else if (labels) "Objects: ${boxes.size}" else "No names")
+            Chip("＋ Import", false, !busy) {
+                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+            Chip(frame.label, frame != Frame.NONE) { frame = Frame.entries[(frame.ordinal + 1) % Frame.entries.size] }
+            Chip(if (!twice) "Double" else if (first == null) "Double 1/2" else "Double 2/2", twice) {
+                twice = !twice
+                first = null
+            }
+            Chip("Share", false, lastPhoto != null) {
+                val send = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, lastPhoto)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                send.clipData = android.content.ClipData.newRawUri("", lastPhoto)
+                activity.startActivity(Intent.createChooser(send, "Share photo"))
+            }
+            Chip(if (!showObjects) "Objects" else if (labels) "Objects: ${boxes.size}" else "No names", showObjects, !front) {
+                showObjects = !showObjects
             }
         }
         LookStrip(look) { look = it }
@@ -495,22 +544,21 @@ private fun CameraScreen(activity: ComponentActivity) {
                                 countdown--
                             }
                             busy = true
-                            val used = look
-                            val amount = strength
-                            val dated = stamp || used == Look.RETRO
                             scope.launch {
                                 shutterFlash.snapTo(0.8f)
                                 shutterFlash.animateTo(0f, tween(250))
                             }
                             camera.savePhoto(activity,
                                 done = { original ->
-                                    scope.launch {
-                                        val copy = withContext(Dispatchers.Default) {
-                                            runCatching { saveStyled(activity.applicationContext, original, used, amount, dated) }.getOrNull()
-                                        }
-                                        lastPhoto = copy ?: original
+                                    val earlier = first
+                                    if (twice && earlier == null) {
+                                        first = original
+                                        lastPhoto = original
                                         busy = false
-                                        if (copy == null) Toast.makeText(activity, "Frame failed, original saved", Toast.LENGTH_LONG).show()
+                                        Toast.makeText(activity, "Now take the second shot", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        first = null
+                                        develop(original, earlier)
                                     }
                                 },
                                 failed = {

@@ -1,4 +1,6 @@
-# RetroShot 2.1
+# RetroShot 3.0
+
+New: Sepia, Fade, Cinema and Neon looks, rounded or Polaroid frame, double exposure, import from gallery, share, remembered settings.
 
 Formerly ShotFinder 2. Shot suggestions are gone; the Retro look always adds the date.
 

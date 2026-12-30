@@ -11,9 +11,10 @@ import android.graphics.Path
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.MediaStore
-import pl.shotfinder.app.framing.FRAME_BORDER
-import pl.shotfinder.app.framing.FRAME_COLOR
-import pl.shotfinder.app.framing.FRAME_RADIUS
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
+import pl.shotfinder.app.framing.Frame
 import pl.shotfinder.app.framing.Look
 import pl.shotfinder.app.framing.Retro
 import java.text.SimpleDateFormat
@@ -21,17 +22,30 @@ import java.util.Date
 import java.util.Locale
 
 /** Saves a framed copy of [source] next to the original, with the chosen look and date. Call off the main thread. */
-fun saveStyled(context: Context, source: Uri, look: Look, strength: Float, stamp: Boolean): Uri {
+fun saveStyled(context: Context, source: Uri, look: Look, strength: Float, stamp: Boolean, frame: Frame, second: Uri?): Uri {
     val retro = if (look == Look.RETRO) strength else 0f
     val resolver = context.contentResolver
     // The retro look is computed pixel by pixel, so it gets a smaller image.
     val limit = if (retro > 0f) 2000 else 4096
     // ImageDecoder applies the EXIF rotation. The long side is capped to save memory.
-    val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, source)) { decoder, info, _ ->
+    fun decode(uri: Uri) = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         decoder.isMutableRequired = true
         val long = maxOf(info.size.width, info.size.height)
         if (long > limit) decoder.setTargetSize(info.size.width * limit / long, info.size.height * limit / long)
+    }
+    val bitmap = decode(source)
+    if (second != null) {
+        // Double exposure: the earlier shot, centre-cropped, screened over this one.
+        val other = decode(second)
+        val scale = maxOf(bitmap.width.toFloat() / other.width, bitmap.height.toFloat() / other.height)
+        val w = (bitmap.width / scale).toInt()
+        val h = (bitmap.height / scale).toInt()
+        val x = (other.width - w) / 2
+        val y = (other.height - h) / 2
+        Canvas(bitmap).drawBitmap(other, Rect(x, y, x + w, y + h), Rect(0, 0, bitmap.width, bitmap.height),
+            Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN); alpha = 210 })
+        other.recycle()
     }
     if (retro > 0f) {
         val w = bitmap.width
@@ -45,7 +59,7 @@ fun saveStyled(context: Context, source: Uri, look: Look, strength: Float, stamp
             Canvas(it).drawBitmap(bitmap, 0f, 0f, Paint().apply { colorFilter = ColorMatrixColorFilter(look.matrix(strength)) })
             bitmap.recycle()
         }
-    drawFrame(styled)
+    drawFrame(styled, frame)
     if (stamp) drawDate(styled)
     val values = ContentValues().apply {
         put(MediaStore.MediaColumns.DISPLAY_NAME, "RS_" + look.name + "_" + System.currentTimeMillis())
@@ -64,17 +78,18 @@ fun saveStyled(context: Context, source: Uri, look: Look, strength: Float, stamp
     return target
 }
 
-private fun drawFrame(bitmap: Bitmap) {
+private fun drawFrame(bitmap: Bitmap, frame: Frame) {
+    if (frame == Frame.NONE) return
     val w = bitmap.width.toFloat()
     val h = bitmap.height.toFloat()
-    val border = minOf(w, h) * FRAME_BORDER
-    val radius = minOf(w, h) * FRAME_RADIUS
+    val short = minOf(w, h)
+    val side = short * frame.side
     val path = Path().apply {
         fillType = Path.FillType.EVEN_ODD
         addRect(0f, 0f, w, h, Path.Direction.CW)
-        addRoundRect(border, border, w - border, h - border, radius, radius, Path.Direction.CW)
+        addRoundRect(side, side, w - side, h - short * frame.bottom, short * frame.radius, short * frame.radius, Path.Direction.CW)
     }
-    Canvas(bitmap).drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = FRAME_COLOR })
+    Canvas(bitmap).drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = frame.color })
 }
 
 /** Orange date in the corner, like on old compact cameras. */

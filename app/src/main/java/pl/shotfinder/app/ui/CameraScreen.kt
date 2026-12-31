@@ -239,6 +239,7 @@ private fun CameraScreen(activity: ComponentActivity) {
         }
     }
 
+    var showLooks by remember { mutableStateOf(false) }
     var booth by remember { mutableStateOf(false) }
     val beeper = remember { runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 70) }.getOrNull() }
     DisposableEffect(Unit) { onDispose { beeper?.release(); ShutterKey.press = null } }
@@ -601,7 +602,12 @@ private fun CameraScreen(activity: ComponentActivity) {
                 showObjects = !showObjects
             }
         }
-        LookStrip(look, tune) { look = it }
+        if (showLooks) LookStrip(look, tune) {
+            look = it
+            showLooks = false
+        } else Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.Center) {
+            Chip("Filter: ${if (look == Look.CUSTOM) tune.name else look.label}  ▾", false) { showLooks = true }
+        }
         Row(
             Modifier.fillMaxWidth().weight(1f),
             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically

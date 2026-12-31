@@ -69,13 +69,16 @@ fun saveStyled(context: Context, source: Uri, look: Look, strength: Float, stamp
     drawFrame(styled, frame)
     if (frame == Frame.POLAROID && tune.caption.isNotBlank()) drawCaption(styled, tune.caption, stamp)
     if (stamp) drawDate(styled)
-    return store(context, styled, look.name)
+    val polaroid = frame == Frame.POLAROID
+    val tag = if (polaroid) (if (stamp) "PD_" else "P_") + look.name else look.name
+    return store(context, styled, tag, if (polaroid) tune.caption else "")
 }
 
-private fun store(context: Context, bitmap: Bitmap, name: String): Uri {
+private fun store(context: Context, bitmap: Bitmap, tag: String, caption: String = ""): Uri {
+    val name = "RSX_" + tag + "_" + System.currentTimeMillis()
     val resolver = context.contentResolver
     val values = ContentValues().apply {
-        put(MediaStore.MediaColumns.DISPLAY_NAME, "RS_" + name + "_" + System.currentTimeMillis())
+        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
         put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
         put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/RetroShot")
     }
@@ -88,7 +91,32 @@ private fun store(context: Context, bitmap: Bitmap, name: String): Uri {
     } finally {
         bitmap.recycle()
     }
+    if (caption.isNotBlank()) captions(context).edit().putString(name, caption).apply()
     return target
+}
+
+fun captions(context: Context) = context.getSharedPreferences("captions", 0)
+
+/** Writes a new caption on a saved Polaroid by repainting the plain bottom band. */
+fun recaption(context: Context, uri: Uri, name: String, caption: String) {
+    val tag = name.removePrefix("RSX_")
+    val time = name.substringAfterLast('_').toLongOrNull()
+    if (time == null || !(tag.startsWith("P_") || tag.startsWith("PD_"))) return
+    val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, _, _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        decoder.isMutableRequired = true
+    }
+    val h = bitmap.height.toFloat()
+    val band = minOf(bitmap.width, bitmap.height) * (Frame.POLAROID.bottom - .01f)
+    Canvas(bitmap).drawRect(0f, h - band, bitmap.width.toFloat(), h, Paint().apply { color = Frame.POLAROID.color })
+    val dated = tag.startsWith("PD_")
+    if (caption.isNotBlank()) drawCaption(bitmap, caption, dated)
+    if (dated) drawDate(bitmap, time)
+    // Encoded in memory first, so a failure cannot leave half a file behind.
+    val bytes = java.io.ByteArrayOutputStream()
+    check(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, bytes))
+    bitmap.recycle()
+    checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes.toByteArray()) }
 }
 
 /** Photo booth strip: square crops one under another on white paper, with the date below. */
@@ -132,7 +160,7 @@ private fun drawFrame(bitmap: Bitmap, frame: Frame) {
 }
 
 /** Orange date in the corner, like on old compact cameras. */
-private fun drawDate(bitmap: Bitmap) {
+private fun drawDate(bitmap: Bitmap, time: Long = System.currentTimeMillis()) {
     val short = minOf(bitmap.width, bitmap.height)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFF9A2E.toInt()
@@ -141,7 +169,7 @@ private fun drawDate(bitmap: Bitmap) {
         textAlign = Paint.Align.RIGHT
         setShadowLayer(short * 0.006f, 0f, 0f, 0xCCFF5A00.toInt())
     }
-    val text = SimpleDateFormat("''yy MM dd", Locale.US).format(Date())
+    val text = SimpleDateFormat("''yy MM dd", Locale.US).format(Date(time))
     Canvas(bitmap).drawText(text, bitmap.width - short * 0.09f, bitmap.height - short * 0.08f, paint)
 }
 

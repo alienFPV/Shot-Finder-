@@ -1,4 +1,6 @@
-# RetroShot 5.0
+# RetroShot 6.0
+
+New: clothesline gallery, captions editable in the gallery, filters folded behind one button.
 
 New: in-app gallery, custom filter, random light leaks and scratches, Polaroid caption.
 

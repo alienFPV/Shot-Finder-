@@ -1,4 +1,6 @@
-# RetroShot 6.0
+# RetroShot 6.1
+
+New: a proper handwriting font (Caveat) for captions, replacing the system cursive style.
 
 New: clothesline gallery, captions editable in the gallery, filters folded behind one button.
 

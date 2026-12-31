@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +54,9 @@ private fun photos(context: Context): List<Shot> = buildList {
             ContentUris.withAppendedId(table, it.getLong(0))))
     }
 }
+
+@Composable
+private fun handwritten() = FontFamily(Font("fonts/caveat.ttf", LocalContext.current.assets))
 
 private fun label(context: Context, shot: Shot): String = captions(context).getString(shot.name, null)
     ?: shot.name.substringAfterLast('_').toLongOrNull()
@@ -98,7 +102,7 @@ private fun Line(shots: List<Shot>, onOpen: (Shot) -> Unit) {
                         Column(Modifier.padding(top = drop + 14.dp).shadow(6.dp).background(Color(0xFFFBFAF6))
                             .clickable { onOpen(shot) }.padding(7.dp)) {
                             Photo(shot.uri, 500, 0, ContentScale.Fit, Modifier.fillMaxWidth().aspectRatio(0.75f))
-                            Text(label(context, shot), color = Color(0xFF55524C), fontSize = 11.sp, fontFamily = FontFamily.Cursive,
+                            Text(label(context, shot), color = Color(0xFF55524C), fontFamily = handwritten(), fontSize = 15.sp,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth().padding(top = 3.dp))
                         }
@@ -152,7 +156,7 @@ fun Gallery(onDeleted: (Uri) -> Unit, onClose: () -> Unit) {
         }
         if (shown != null) {
             Photo(shown.uri, 2048, version, ContentScale.Fit, Modifier.fillMaxWidth().weight(1f))
-            Text(label(context, shown), color = Color(0xFFF4EFE4), fontSize = 20.sp, fontFamily = FontFamily.Cursive,
+            Text(label(context, shown), color = Color(0xFFF4EFE4), fontSize = 26.sp, fontFamily = handwritten(),
                 textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(16.dp))
         } else LazyColumn(Modifier.fillMaxSize()) {
             items(list.chunked(3)) { row -> Line(row) { open = it; sure = false } }

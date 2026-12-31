@@ -67,7 +67,7 @@ fun saveStyled(context: Context, source: Uri, look: Look, strength: Float, stamp
         }
     decorate(styled, if (look == Look.CUSTOM) strength else 0f, tune)
     drawFrame(styled, frame)
-    if (frame == Frame.POLAROID && tune.caption.isNotBlank()) drawCaption(styled, tune.caption, stamp)
+    if (frame == Frame.POLAROID && tune.caption.isNotBlank()) drawCaption(context, styled, tune.caption, stamp)
     if (stamp) drawDate(styled)
     val polaroid = frame == Frame.POLAROID
     val tag = if (polaroid) (if (stamp) "PD_" else "P_") + look.name else look.name
@@ -110,7 +110,7 @@ fun recaption(context: Context, uri: Uri, name: String, caption: String) {
     val band = minOf(bitmap.width, bitmap.height) * (Frame.POLAROID.bottom - .01f)
     Canvas(bitmap).drawRect(0f, h - band, bitmap.width.toFloat(), h, Paint().apply { color = Frame.POLAROID.color })
     val dated = tag.startsWith("PD_")
-    if (caption.isNotBlank()) drawCaption(bitmap, caption, dated)
+    if (caption.isNotBlank()) drawCaption(context, bitmap, caption, dated)
     if (dated) drawDate(bitmap, time)
     // Encoded in memory first, so a failure cannot leave half a file behind.
     val bytes = java.io.ByteArrayOutputStream()
@@ -213,11 +213,11 @@ private fun decorate(bitmap: Bitmap, custom: Float, tune: Tune) {
 }
 
 /** Handwritten-style text in the bottom band of the Polaroid frame. */
-private fun drawCaption(bitmap: Bitmap, caption: String, dated: Boolean) {
+private fun drawCaption(context: Context, bitmap: Bitmap, caption: String, dated: Boolean) {
     val short = minOf(bitmap.width, bitmap.height).toFloat()
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF2B2B33.toInt()
-        typeface = Typeface.create("cursive", Typeface.NORMAL)
+        typeface = Typeface.createFromAsset(context.assets, "fonts/caveat.ttf")
         textSize = short * .065f
     }
     val room = bitmap.width - short * (if (dated) .42f else .16f)

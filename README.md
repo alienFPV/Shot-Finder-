@@ -1,4 +1,8 @@
-# RetroShot 3.0
+# RetroShot 5.0
+
+New: in-app gallery, custom filter, random light leaks and scratches, Polaroid caption.
+
+New: photo booth (4 shots in one strip), volume buttons as the shutter, countdown beeps.
 
 New: Sepia, Fade, Cinema and Neon looks, rounded or Polaroid frame, double exposure, import from gallery, share, remembered settings.
 

@@ -28,14 +28,14 @@ fun Chip(text: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit
 }
 
 @Composable
-fun LookStrip(selected: Look, onSelect: (Look) -> Unit) {
+fun LookStrip(selected: Look, tune: pl.shotfinder.app.framing.Tune, onSelect: (Look) -> Unit) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         for (look in Look.entries) {
             // The swatch is a sample colour passed through the look.
-            val m = look.matrix(1f)
+            val m = look.matrix(1f, tune)
             fun channel(row: Int) = ((m[row] * 205f + m[row + 1] * 135f + m[row + 2] * 95f + m[row + 4]) / 255f).coerceIn(0f, 1f)
             Column(
                 Modifier.clickable { onSelect(look) },
@@ -43,7 +43,7 @@ fun LookStrip(selected: Look, onSelect: (Look) -> Unit) {
             ) {
                 Box(Modifier.size(34.dp).clip(CircleShape).background(Color(channel(0), channel(5), channel(10)))
                     .border(2.dp, if (look == selected) Gold else Color.Transparent, CircleShape))
-                Text(look.label, fontSize = 11.sp, color = if (look == selected) Gold else Color.Gray)
+                Text(if (look == Look.CUSTOM) tune.name else look.label, fontSize = 11.sp, color = if (look == selected) Gold else Color.Gray)
             }
         }
     }
@@ -59,4 +59,9 @@ fun GridOverlay(mode: Int, modifier: Modifier) {
             drawLine(Color.White.copy(alpha = 0.45f), Offset(0f, size.height * f), Offset(size.width, size.height * f), 1.dp.toPx())
         }
     }
+}
+
+/** Lets the volume buttons press the shutter. */
+object ShutterKey {
+    var press: (() -> Unit)? = null
 }

@@ -77,7 +77,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pl.shotfinder.app.camera.savePhoto
 import pl.shotfinder.app.camera.saveStyled
+import pl.shotfinder.app.camera.saveStrip
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 import pl.shotfinder.app.framing.Look
+import pl.shotfinder.app.framing.Tune
 import pl.shotfinder.app.framing.Frame
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -207,6 +211,18 @@ private fun CameraScreen(activity: ComponentActivity) {
             .putInt("timer", timer).putInt("grid", grid).putBoolean("stamp", stamp).apply()
     }
 
+    var gallery by remember { mutableStateOf(false) }
+    var tuning by remember { mutableStateOf(false) }
+    var tune by remember {
+        fun f(key: String) = prefs.getFloat(key, 0f)
+        mutableStateOf(Tune(prefs.getString("name", null) ?: "My look", f("warmth"), f("contrast"), f("grain"),
+            f("vignette"), f("leaks"), prefs.getString("caption", null) ?: ""))
+    }
+    LaunchedEffect(tune) {
+        prefs.edit().putString("name", tune.name).putFloat("warmth", tune.warmth).putFloat("contrast", tune.contrast)
+            .putFloat("grain", tune.grain).putFloat("vignette", tune.vignette).putFloat("leaks", tune.leaks)
+            .putString("caption", tune.caption).apply()
+    }
     fun develop(source: Uri, second: Uri?) {
         busy = true
         val used = look
@@ -215,13 +231,78 @@ private fun CameraScreen(activity: ComponentActivity) {
         val framed = frame
         scope.launch {
             val copy = withContext(Dispatchers.Default) {
-                runCatching { saveStyled(activity.applicationContext, source, used, amount, dated, framed, second) }.getOrNull()
+                runCatching { saveStyled(activity.applicationContext, source, used, amount, dated, framed, second, tune) }.getOrNull()
             }
             lastPhoto = copy ?: source
             busy = false
             if (copy == null) Toast.makeText(activity, "Could not apply the effects", Toast.LENGTH_LONG).show()
         }
     }
+
+    var booth by remember { mutableStateOf(false) }
+    val beeper = remember { runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 70) }.getOrNull() }
+    DisposableEffect(Unit) { onDispose { beeper?.release(); ShutterKey.press = null } }
+
+    suspend fun shoot(): Uri? = suspendCancellableCoroutine { waiting ->
+        camera.savePhoto(activity,
+            done = { waiting.resume(it) },
+            failed = {
+                Toast.makeText(activity, "Not saved: $it", Toast.LENGTH_LONG).show()
+                waiting.resume(null)
+            })
+    }
+
+    fun press() {
+        if (countdown > 0) {
+            countJob?.cancel()
+            countdown = 0
+            busy = false
+            return
+        }
+        if (busy || gallery || tuning) return
+        val total = if (booth) 4 else 1
+        countJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            val shots = mutableListOf<Uri>()
+            while (shots.size < total) {
+                countdown = if (total > 1) maxOf(timer, 3) else timer
+                busy = countdown == 0
+                while (countdown > 0) {
+                    beeper?.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 100)
+                    delay(1000)
+                    countdown--
+                }
+                busy = true
+                scope.launch {
+                    shutterFlash.snapTo(0.8f)
+                    shutterFlash.animateTo(0f, tween(250))
+                }
+                shots += shoot() ?: break
+            }
+            val shot = shots.lastOrNull()
+            val earlier = first
+            if (shot == null || shots.size < total) {
+                busy = false
+            } else if (total > 1) {
+                val used = look
+                val amount = strength
+                val strip = withContext(Dispatchers.Default) {
+                    runCatching { saveStrip(activity.applicationContext, shots, used, amount, tune) }.getOrNull()
+                }
+                lastPhoto = strip ?: shot
+                busy = false
+                if (strip == null) Toast.makeText(activity, "Could not make the strip", Toast.LENGTH_LONG).show()
+            } else if (twice && earlier == null) {
+                first = shot
+                lastPhoto = shot
+                busy = false
+                Toast.makeText(activity, "Now take the second shot", Toast.LENGTH_SHORT).show()
+            } else {
+                first = null
+                develop(shot, earlier)
+            }
+        }
+    }
+    SideEffect { ShutterKey.press = ::press }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
         if (picked != null) develop(picked, null)
@@ -379,6 +460,7 @@ private fun CameraScreen(activity: ComponentActivity) {
         )
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
@@ -413,7 +495,7 @@ private fun CameraScreen(activity: ComponentActivity) {
                 update = {
                     if (it.controller !== camera) it.controller = camera
                     val paint = if (look == Look.NONE) null else android.graphics.Paint().apply {
-                        colorFilter = android.graphics.ColorMatrixColorFilter(look.matrix(strength))
+                        colorFilter = android.graphics.ColorMatrixColorFilter(look.matrix(strength, tune))
                     }
                     it.setLayerType(if (paint != null) android.view.View.LAYER_TYPE_HARDWARE else android.view.View.LAYER_TYPE_NONE, paint)
                 },
@@ -434,6 +516,8 @@ private fun CameraScreen(activity: ComponentActivity) {
                 }
                 drawPath(path, Color(frame.color))
             }
+            if (look == Look.CUSTOM && tune.vignette > 0f) Box(Modifier.fillMaxSize().background(
+                androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.Transparent, Color.Black.copy(alpha = tune.vignette * strength * 0.8f)))))
             if (grid != 0) GridOverlay(grid, Modifier.fillMaxSize())
             if (countdown > 0) Text("$countdown", color = Color.White, fontSize = 120.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.Center))
@@ -501,6 +585,12 @@ private fun CameraScreen(activity: ComponentActivity) {
                 twice = !twice
                 first = null
             }
+            Chip("Tune", tune.leaks > 0f || tune.caption.isNotBlank()) { tuning = true }
+            Chip("Booth", booth) {
+                booth = !booth
+                twice = false
+                first = null
+            }
             Chip("Share", false, lastPhoto != null) {
                 val send = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, lastPhoto)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -511,21 +601,14 @@ private fun CameraScreen(activity: ComponentActivity) {
                 showObjects = !showObjects
             }
         }
-        LookStrip(look) { look = it }
+        LookStrip(look, tune) { look = it }
         Row(
             Modifier.fillMaxWidth().weight(1f),
             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 Modifier.size(56.dp).clip(CircleShape).border(1.dp, Color.DarkGray, CircleShape)
-                    .clickable(enabled = lastPhoto != null) {
-                        runCatching {
-                            activity.startActivity(
-                                Intent(Intent.ACTION_VIEW).setDataAndType(lastPhoto, "image/jpeg")
-                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            )
-                        }
-                    }
+                    .clickable(onClickLabel = "Gallery") { gallery = true }
             ) {
                 thumbnail?.let { Image(it, "Last photo", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             }
@@ -533,38 +616,7 @@ private fun CameraScreen(activity: ComponentActivity) {
                 Modifier.size(78.dp).scale(shutterScale).border(3.dp, Accent, CircleShape).padding(8.dp)
                     .clip(CircleShape).background(Color.White)
                     .clickable(enabled = !busy, onClickLabel = "Take photo") {
-                        if (countdown > 0) {
-                            countJob?.cancel()
-                            countdown = 0
-                        } else countJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                            countdown = timer
-                            while (countdown > 0) {
-                                delay(1000)
-                                countdown--
-                            }
-                            busy = true
-                            scope.launch {
-                                shutterFlash.snapTo(0.8f)
-                                shutterFlash.animateTo(0f, tween(250))
-                            }
-                            camera.savePhoto(activity,
-                                done = { original ->
-                                    val earlier = first
-                                    if (twice && earlier == null) {
-                                        first = original
-                                        lastPhoto = original
-                                        busy = false
-                                        Toast.makeText(activity, "Now take the second shot", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        first = null
-                                        develop(original, earlier)
-                                    }
-                                },
-                                failed = {
-                                    busy = false
-                                    Toast.makeText(activity, "Not saved: $it", Toast.LENGTH_LONG).show()
-                                })
-                        }
+                        press()
                     }
             )
             Box(
@@ -573,6 +625,13 @@ private fun CameraScreen(activity: ComponentActivity) {
                 contentAlignment = Alignment.Center
             ) { Text("⟲", color = Color.White, fontSize = 26.sp) }
         }
+    }
+    if (gallery) Gallery(onDeleted = { if (it == lastPhoto) lastPhoto = null }, onClose = { gallery = false })
+    if (tuning) TunePanel(tune,
+        onLook = { tune = it; look = Look.CUSTOM },
+        onChange = { tune = it },
+        onClose = { tuning = false },
+        modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 

@@ -11,12 +11,13 @@ enum class Look(val label: String, private val m: FloatArray) {
     SEPIA("Sepia", floatArrayOf(.393f,.769f,.189f,0f,0f, .349f,.686f,.168f,0f,0f, .272f,.534f,.131f,0f,0f, 0f,0f,0f,1f,0f)),
     FADE("Fade", floatArrayOf(.8f,.08f,.04f,0f,30f, .04f,.8f,.04f,0f,30f, .04f,.08f,.8f,0f,38f, 0f,0f,0f,1f,0f)),
     CINEMA("Cinema", floatArrayOf(1.18f,-.05f,-.05f,0f,0f, 0f,1.02f,0f,0f,0f, -.08f,.1f,1.02f,0f,8f, 0f,0f,0f,1f,0f)),
-    NEON("Neon", floatArrayOf(1.25f,0f,.1f,0f,0f, -.1f,.95f,0f,0f,0f, .1f,0f,1.35f,0f,12f, 0f,0f,0f,1f,0f));
+    NEON("Neon", floatArrayOf(1.25f,0f,.1f,0f,0f, -.1f,.95f,0f,0f,0f, .1f,0f,1.35f,0f,12f, 0f,0f,0f,1f,0f)),
+    CUSTOM("My look", Tune().matrix());
 
-    fun matrix(strength: Float) = FloatArray(20) { i ->
+    fun matrix(strength: Float, tune: Tune = Tune()) = (if (this == CUSTOM) tune.matrix() else m).let { m -> FloatArray(20) { i ->
         val same = if (i % 6 == 0) 1f else 0f
         same + (m[i] - same) * strength
-    }
+    } }
 }
 
 /** Frames drawn over the photo; sizes are fractions of the shorter side. */
